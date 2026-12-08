@@ -151,6 +151,7 @@
   UI.onb = { step: 'welcome', err: '' };
   UI.renderOnboarding = function (app) {
     const o = UI.onb, cfg = S().config();
+    const v = (id, def) => esc(o.vals && o.vals[id] != null ? o.vals[id] : def || '');
     const head = `<div class="hero"><div class="logo">🍼</div><h1>P'tit Bout</h1><p class="muted">Le carnet partagé de bébé : dodos, repas, changes, santé — synchronisé entre toute la famille.</p></div>`;
     let body = '';
     if (o.step === 'welcome') {
@@ -180,10 +181,11 @@
       body = `
         <div class="card">
           <h2>Créer le carnet</h2><div style="height:10px"></div>
-          <div class="field"><label>Votre prénom (tel que les autres le verront)</label><input class="inp" id="o-me" placeholder="ex. Maman, Julie" value="${esc(S().me.name || '')}"></div>
-          <div class="field"><label>Prénom du bébé</label><input class="inp" id="o-child" placeholder="ex. Léon"></div>
-          <div class="field"><label>Date de naissance</label><input class="inp" id="o-birth" type="date"></div>
-          <div class="field"><label>Nom du carnet / de la famille</label><input class="inp" id="o-fam" placeholder="ex. Famille Dupont"></div>
+          <div class="field"><label>Votre prénom (tel que les autres le verront)</label><input class="inp" id="o-me" placeholder="ex. Maman, Julie" value="${v('o-me', S().me.name)}"></div>
+          <div class="field"><label>Prénom du bébé</label><input class="inp" id="o-child" placeholder="ex. Léon" value="${v('o-child')}"></div>
+          <div class="field"><label>Date de naissance</label><input class="inp" id="o-birth" type="date" value="${v('o-birth')}"></div>
+          <div class="field"><label>Nom du carnet / de la famille</label><input class="inp" id="o-fam" placeholder="ex. Famille Dupont" value="${v('o-fam')}"></div>
+          ${S().api ? `<div class="field"><label>Code de création</label><input class="inp" id="o-ccode" value="${v('o-ccode')}" placeholder="ex. CREA-7KQ2-M9XP" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.06em"><div class="small muted" style="margin-top:4px">Fourni par la personne qui gère le serveur. Pour rejoindre un carnet existant, utilisez plutôt le code d'invitation.</div></div>` : ''}
           ${o.err ? `<p class="err">${esc(o.err)}</p>` : ''}
           <div class="actions row"><button class="btn grow" data-act="onb" data-step="welcome">Retour</button><button class="btn primary grow" data-act="onb-create">Créer</button></div>
         </div>`;
@@ -191,8 +193,8 @@
       body = `
         <div class="card">
           <h2>Rejoindre un carnet</h2><div style="height:10px"></div>
-          <div class="field"><label>Code d'invitation (8 caractères)</label><input class="inp" id="o-code" placeholder="ex. K7PM3QXA" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.1em"></div>
-          <div class="field"><label>Votre prénom (tel que les autres le verront)</label><input class="inp" id="o-me" placeholder="ex. Papy, Sophie (crèche)" value="${esc(S().me.name || '')}"></div>
+          <div class="field"><label>Code d'invitation (8 caractères)</label><input class="inp" id="o-code" value="${v('o-code')}" placeholder="ex. K7PM3QXA" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.1em"></div>
+          <div class="field"><label>Votre prénom (tel que les autres le verront)</label><input class="inp" id="o-me" placeholder="ex. Papy, Sophie (crèche)" value="${v('o-me', S().me.name)}"></div>
           ${o.err ? `<p class="err">${esc(o.err)}</p>` : ''}
           <div class="actions row"><button class="btn grow" data-act="onb" data-step="welcome">Retour</button><button class="btn primary grow" data-act="onb-join">Rejoindre</button></div>
         </div>`;
@@ -200,7 +202,7 @@
     app.innerHTML = `<main>${head}${body}</main>`;
   };
   UI.actions['onb-back-hh'] = async () => { const id = UI._prevHH; UI._prevHH = null; await S().switchHousehold(id); UI.go('today'); };
-  UI.actions.onb = (el) => { UI.onb = { step: el.dataset.step, err: '' }; UI.render(); };
+  UI.actions.onb = (el) => { UI.onb = { step: el.dataset.step, err: '', vals: null }; UI.render(); };
   UI.actions['onb-save-server'] = async () => {
     const url = u.$('#o-url').value.trim(), key = u.$('#o-key').value.trim();
     if (!/^https?:\/\/.+/.test(url) || key.length < 20) { UI.onb.err = 'URL ou clé incomplète.'; UI.render(); return; }
@@ -218,14 +220,17 @@
   async function busy(btn, fn) {
     btn.disabled = true; const t = btn.textContent; btn.textContent = '…';
     try { await fn(); } catch (e) {
+      UI.onb.vals = {}; u.$$('#app [id^="o-"]').forEach((n) => (UI.onb.vals[n.id] = n.value));
       UI.onb.err = e.network ? 'Pas de connexion au serveur. Vérifiez Internet et l\'adresse du serveur.' : (e.message || String(e));
       UI.render();
     } finally { btn.disabled = false; btn.textContent = t; }
   }
   UI.actions['onb-create'] = (btn) => busy(btn, async () => {
     const me = u.$('#o-me').value.trim(), child = u.$('#o-child').value.trim(), birth = u.$('#o-birth').value, fam = u.$('#o-fam').value.trim();
+    const ccode = u.$('#o-ccode') ? u.$('#o-ccode').value.trim() : '';
     if (!me || !child) throw new Error('Indiquez votre prénom et celui du bébé.');
-    await S().createHousehold(fam || `Carnet de ${child}`, me, { name: child, birth_date: birth || null });
+    if (S().api && !ccode) throw new Error('Indiquez le code de création.');
+    await S().createHousehold(fam || `Carnet de ${child}`, me, { name: child, birth_date: birth || null }, ccode);
     UI._prevHH = null; UI.tab = 'today'; UI.render();
     UI.toast('Carnet créé. Invitez la famille depuis l’onglet Plus.');
   });

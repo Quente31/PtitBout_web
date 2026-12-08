@@ -226,12 +226,12 @@
     await S._loadHousehold(h.id);
   }
 
-  S.createHousehold = async function (familyName, myName, child) {
+  S.createHousehold = async function (familyName, myName, child, creationCode) {
     await S.setMe(myName);
     let h;
     if (S.api) {
       await S.api.ensureSession();
-      h = await S.api.rpc('create_household', { p_name: familyName, p_display_name: myName });
+      h = await S.api.rpc('create_household', { p_name: familyName, p_display_name: myName, p_code: creationCode || '' });
     } else {
       h = { id: u.uuid(), name: familyName || 'Notre famille', join_code: '(local)', settings: {}, created_at: u.iso(Date.now()) };
     }
